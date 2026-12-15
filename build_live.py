@@ -4,10 +4,9 @@ import hashlib,json,os,pathlib,re,shutil,subprocess,tarfile,urllib.request,zipfi
 R=pathlib.Path('/tmp/live42');R.mkdir()
 def run(args,**kw):return subprocess.check_output(args,stderr=subprocess.STDOUT,text=True,**kw)
 u=os.environ['APK_URL'].rsplit('/',1)[0]
-req=urllib.request.Request(u+'/bundle',headers={'Authorization':'Bearer '+os.environ['APK_TOKEN'],'User-Agent':'curl/8.5.0'})
 bundle=R/'input.tar.gz'
-with urllib.request.urlopen(req,timeout=900) as f,bundle.open('wb') as out:shutil.copyfileobj(f,out)
-assert hashlib.file_digest(bundle.open('rb'),'sha256').hexdigest()==os.environ['BUNDLE_SHA']
+transfer=os.environ.copy();transfer.update(APK_URL=u+'/bundle',EXPECTED_SHA=os.environ['BUNDLE_SHA'],EXPECTED_SIZE='23342683',OUTPUT_FILE=str(bundle))
+subprocess.run(['python3',str(pathlib.Path(__file__).with_name('download_input.py'))],env=transfer,check=True)
 with tarfile.open(bundle) as t:
     for m in t.getmembers():
         assert not m.issym() and not m.islnk() and not m.name.startswith('/') and '..' not in pathlib.PurePosixPath(m.name).parts
