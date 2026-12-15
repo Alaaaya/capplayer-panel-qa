@@ -37,15 +37,23 @@ def activity():return adb('shell','dumpsys','activity','activities')
 def tap_label(root,needles):
     # Honor action priority, not XML node order. A title is not activation.
     nodes=list(root.iter('node'))
+    parents={child:parent for parent in root.iter() for child in parent}
     for needle in needles:
         wanted=needle.casefold()
         exact=[n for n in nodes if wanted in (n.get('text','').casefold(),n.get('content-desc','').casefold())]
         partial=[n for n in nodes if n not in exact and wanted in (n.get('text','')+' '+n.get('content-desc','')).casefold()]
         for n in exact+partial:
             if n.get('enabled','true')=='false':continue
-            points=list(map(int,re.findall(r'\d+',n.get('bounds',''))))
+            target=n
+            ancestor=n
+            while ancestor in parents:
+                ancestor=parents[ancestor]
+                if ancestor.get('class','')=='android.webkit.WebView':break
+                if ancestor.get('clickable')=='true' and ancestor.get('enabled','true')!='false':
+                    target=ancestor;break
+            points=list(map(int,re.findall(r'\d+',target.get('bounds',''))))
             if len(points)==4 and points[2]>points[0] and points[3]>points[1]:
-                navigation.append({'target':needle,'label':n.get('text',''),'clickable':n.get('clickable'),'bounds':n.get('bounds')})
+                navigation.append({'target':needle,'label':n.get('text',''),'label_clickable':n.get('clickable'),'clickable':target.get('clickable'),'bounds':target.get('bounds')})
                 adb('shell','input','tap',str((points[0]+points[2])//2),str((points[1]+points[3])//2));return True
     return False
 def wait_gate(word=None,limit=70):
