@@ -27,7 +27,10 @@ jobs:
       - name: Generate original isolated media
         run: |
           set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends ffmpeg python3-pil
           command -v ffmpeg
+          python3 -c "from PIL import Image"
           python3 make_fixture.py >/tmp/capplayer-fixture.log 2>&1 &
           echo "$!" >/tmp/capplayer-fixture.pid
       - name: Enable isolated KVM
