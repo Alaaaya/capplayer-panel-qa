@@ -15,10 +15,16 @@ jobs:
   runtime:
     runs-on: ubuntu-24.04
     timeout-minutes: 40
+    env:
+      TMPDIR: /dev/shm/capplayer-xtream-temp
+      CAPPLAYER_QA_TMPDIR: /dev/shm/capplayer-xtream-temp
+      PYTHONDONTWRITEBYTECODE: "1"
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - name: Prepare private RAM test storage
+        run: mkdir -m 700 -p "$TMPDIR"
       - name: Offline native navigation regression
-        run: python3 -m unittest -v test_native_navigation.py
+        run: python3 -m unittest -v test_native_navigation.py test_owned_fixture.py
       - name: Download signed private live input
         env:
           RELAY_URL: ${{ secrets.RELAY42_URL }}

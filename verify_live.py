@@ -98,7 +98,7 @@ def playback():
         event('failed',reason='Native navigation did not reach player',ui=visited[-4:],taps=navigation[-8:]);raise AssertionError('Native player not reached')
     time.sleep(7)
     requests=[json.loads(x) for x in (media/'requests.private.jsonl').read_text().splitlines()]
-    check('native M3U parser fetched owned fixture',any(x['path']=='fixture.m3u' for x in requests))
+    check('native Xtream parser fetched owned categories and channels',all(any(x.get('action')==a for x in requests) for a in ('get_live_categories','get_live_streams')))
     check('native player fetched owned MP4',any(x['path']=='colorbars.mp4' for x in requests))
     # Actual decoder output is required, not an Activity name or a downloaded file alone.
     logs=adb('logcat','-d')
@@ -118,7 +118,7 @@ def playback():
     check('native rendered color pattern visible',colorful>second.width*second.height//8)
     check('native rendered moving QA timestamp',diff.getbbox() is not None)
     check('native remains foreground during playback',any(x in activity() for x in ('ChannelPlayerActivity','PlayerActivity','VlcPlayerActivity')))
-    event('playback',native_m3u_fetched=True,native_mp4_fetched=True,decoder_verified=True,render_verified=True)
+    event('playback',native_xtream_fetched=True,native_mp4_fetched=True,decoder_verified=True,render_verified=True)
 try:
     check('live separate package installs','Success' in adb('install','-r','/tmp/qa.apk'))
     adb('logcat','-c');start_gate()
@@ -135,7 +135,7 @@ try:
     with urllib.request.urlopen(q,timeout=20) as r:denied=json.load(r)
     check('wrong synthetic token fails closed',denied.get('status')=='unauthorized' and not denied.get('playlists'))
     endpoint=json.loads((media/'endpoint.private.json').read_text())
-    event('pending',m3u_url=endpoint['m3u_url'],fixture_sha256=endpoint['sha256'])
+    event('pending',xtream_fixture={k:endpoint[k] for k in ('server','username','password')},fixture_sha256=endpoint['sha256'])
     control('active');start_gate();wait_native();check('active state enters native UI',True);event('active')
     playback()
     control('expired');wait_gate('انتهت',75);check('expired interrupts native playback',True);event('expired')
