@@ -19,7 +19,7 @@ jobs:
       - name: Prepare Android 36 build tools
         run: |
           set -euo pipefail
-          sdkmanager "platforms;android-36" "build-tools;36.0.0" >/dev/null
+          "${ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager" "platforms;android-36" "build-tools;36.0.0" >/dev/null
           java -version
       - name: Download checksum-locked private base
         env:
