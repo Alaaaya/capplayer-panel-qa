@@ -7,7 +7,7 @@ size=102973632
 parts=16
 def download(i):
     first=size*i//parts;last=size*(i+1)//parts-1
-    request=urllib.request.Request(url,headers={"Authorization":"Bearer "+token,"Range":f"bytes={first}-{last}"})
+    request=urllib.request.Request(url,headers={"Authorization":"Bearer "+token,"Range":f"bytes={first}-{last}","User-Agent":"curl/8.5.0"})
     target=pathlib.Path(f"/tmp/qa.part.{i}")
     with urllib.request.urlopen(request,timeout=900) as response,target.open("wb") as output:
         assert response.status==206 and response.headers.get("Content-Range")==f"bytes {first}-{last}/{size}"
