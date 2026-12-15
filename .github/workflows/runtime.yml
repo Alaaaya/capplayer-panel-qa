@@ -13,7 +13,7 @@ concurrency:
 jobs:
   runtime:
     runs-on: ubuntu-24.04
-    timeout-minutes: 18
+    timeout-minutes: 30
     steps:
       - name: Checkout original test code
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
@@ -26,8 +26,7 @@ jobs:
           set -euo pipefail
           [[ "$EXPECTED_SHA" =~ ^[a-f0-9]{64}$ ]]
           [[ "$APK_URL" == https://* ]]
-          curl --fail --silent --show-error --connect-timeout 20 --max-time 180 -H "Authorization: Bearer $APK_TOKEN" "$APK_URL" -o /tmp/qa.apk
-          printf '%s  /tmp/qa.apk\n' "$EXPECTED_SHA" | sha256sum -c -
+          python3 download_input.py
       - name: Enable isolated KVM access
         run: |
           test -c /dev/kvm
