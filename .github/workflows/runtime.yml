@@ -1,0 +1,50 @@
+name: Isolated Android runtime
+on:
+  workflow_dispatch:
+    inputs:
+      sha256:
+        description: Exact authorized test APK digest
+        required: true
+permissions:
+  contents: read
+concurrency:
+  group: isolated-runtime
+  cancel-in-progress: false
+jobs:
+  runtime:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    steps:
+      - name: Checkout original test code
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - name: Download private test input
+        env:
+          APK_URL: ${{ secrets.APK_URL }}
+          APK_TOKEN: ${{ secrets.APK_TOKEN }}
+          EXPECTED_SHA: ${{ inputs.sha256 }}
+        run: |
+          set -euo pipefail
+          [[ "$EXPECTED_SHA" =~ ^[a-f0-9]{64}$ ]]
+          [[ "$APK_URL" == https://* ]]
+          curl --fail --silent --show-error --connect-timeout 20 --max-time 180 -H "Authorization: Bearer $APK_TOKEN" "$APK_URL" -o /tmp/qa.apk
+          printf '%s  /tmp/qa.apk\n' "$EXPECTED_SHA" | sha256sum -c -
+      - name: Enable isolated KVM access
+        run: |
+          test -c /dev/kvm
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Verify Android package at runtime
+        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d
+        with:
+          api-level: 30
+          target: google_apis
+          arch: x86_64
+          profile: pixel_2
+          ram-size: 3072M
+          heap-size: 512M
+          disk-size: 4096M
+          emulator-boot-timeout: 180
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot -camera-back none -camera-front none -memory 3072 -cores 2
+          disable-animations: true
+          script: python3 verify_runtime.py

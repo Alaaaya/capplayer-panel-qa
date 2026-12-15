@@ -1,0 +1,4 @@
+*.apk
+*.json
+__pycache__/
+*.pyc
