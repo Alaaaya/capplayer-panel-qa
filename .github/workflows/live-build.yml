@@ -1,0 +1,35 @@
+name: Private live candidate build
+on:
+  workflow_dispatch:
+    inputs:
+      bundle_sha:
+        description: Exact private input bundle checksum
+        required: true
+permissions:
+  contents: read
+concurrency:
+  group: live-build42
+  cancel-in-progress: false
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - name: Prepare Android 36 build tools
+        run: |
+          set -euo pipefail
+          sdkmanager "platforms;android-36" "build-tools;36.0.0" >/dev/null
+          java -version
+      - name: Download checksum-locked private base
+        env:
+          APK_URL: ${{ secrets.APK_URL }}
+          APK_TOKEN: ${{ secrets.APK_TOKEN }}
+          EXPECTED_SHA: fa13273070167480b11096f58186e51dc8617737c3ea48c101f1d7d3c54e2459
+        run: python3 download_input.py
+      - name: Build and privately return unsigned live candidate
+        env:
+          APK_URL: ${{ secrets.APK_URL }}
+          APK_TOKEN: ${{ secrets.APK_TOKEN }}
+          BUNDLE_SHA: ${{ inputs.bundle_sha }}
+        run: python3 build_live.py
