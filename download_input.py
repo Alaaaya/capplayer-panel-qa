@@ -3,7 +3,8 @@
 import concurrent.futures,hashlib,os,pathlib,re,urllib.request,time
 url=os.environ["APK_URL"];token=os.environ["APK_TOKEN"];digest=os.environ["EXPECTED_SHA"]
 assert url.startswith("https://") and re.fullmatch("[a-f0-9]{64}",digest)
-size=102973632
+size=int(os.environ.get("EXPECTED_SIZE","102973632"))
+assert 100000000 <= size <= 150000000
 parts=16
 def download(i):
     first=size*i//parts;last=size*(i+1)//parts-1

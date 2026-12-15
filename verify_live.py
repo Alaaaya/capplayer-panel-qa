@@ -1,0 +1,135 @@
+#!/usr/bin/env python3
+"""Isolated live lifecycle QA. Parent alone changes the exact owned backend row."""
+import hashlib,json,os,pathlib,re,subprocess,time,urllib.request,xml.etree.ElementTree as ET
+PKG='tv.cap.player.alaa';ACT=PKG+'/com.alaa.capplayer.panel.PanelGateActivity'
+URL=os.environ['APK_URL'].rsplit('/',1)[0];TOKEN=os.environ['APK_TOKEN']
+checks=[];seq=0;identity=None
+media=pathlib.Path('/tmp/capplayer-media42')
+def request(path,data=None,timeout=70):
+    body=None if data is None else json.dumps(data).encode()
+    q=urllib.request.Request(URL+path,data=body,headers={'Authorization':'Bearer '+TOKEN,'Content-Type':'application/json','User-Agent':'curl/8.5.0'})
+    with urllib.request.urlopen(q,timeout=timeout) as r:return r.read()
+def event(name,**kw):
+    data={'event':name,'checks':checks,**kw}
+    if identity:data['device_code']=identity
+    request('/event42',data)
+    print('PRIVATE EVENT',name,flush=True)
+def check(name,condition):
+    if not condition:raise AssertionError(name)
+    checks.append(name);print('PASS',name,flush=True)
+def adb(*args,ok=True):
+    r=subprocess.run(['adb',*args],capture_output=True,text=True,timeout=40)
+    if ok and r.returncode:raise RuntimeError('ADB failed')
+    return r.stdout+r.stderr
+def hierarchy():
+    adb('shell','uiautomator','dump','/sdcard/live42.xml')
+    text=adb('exec-out','cat','/sdcard/live42.xml')
+    return ET.fromstring(text[text.index('<?xml'):])
+def texts(root):
+    return [n.get('text','') for n in root.iter('node') if n.get('text')]
+def activity():return adb('shell','dumpsys','activity','activities')
+def tap_label(root,needles):
+    for n in root.iter('node'):
+        label=(n.get('text','')+' '+n.get('content-desc','')).lower()
+        if any(x.lower() in label for x in needles):
+            points=list(map(int,re.findall(r'\d+',n.get('bounds',''))))
+            if len(points)==4:
+                adb('shell','input','tap',str((points[0]+points[2])//2),str((points[1]+points[3])//2));return True
+    return False
+def wait_gate(word=None,limit=70):
+    end=time.monotonic()+limit
+    while time.monotonic()<end:
+        root=hierarchy();labels=texts(root)
+        if 'PanelGateActivity' in activity() and (word is None or any(word in x for x in labels)):return root
+        time.sleep(2)
+    raise AssertionError('Expected denied gate not observed')
+def control(expected):
+    global seq
+    deadline=time.monotonic()+600
+    while time.monotonic()<deadline:
+        value=json.loads(request('/control42?after='+str(seq)))
+        if value['seq']<=seq:continue
+        seq=value['seq']
+        if value['state']=='abort':raise AssertionError('Parent aborted owned fixture')
+        if value['state']!=expected:raise AssertionError('Unexpected fixture state handshake')
+        return
+    raise AssertionError('Parent fixture handshake timed out')
+def start_gate():
+    adb('shell','am','start','-W','-n',ACT)
+def wait_native(limit=75):
+    end=time.monotonic()+limit
+    while time.monotonic()<end:
+        current=activity()
+        if 'mResumedActivity' in current and 'com.capplayer.' in next((x for x in current.splitlines() if 'mResumedActivity' in x),''):
+            return
+        time.sleep(2)
+    raise AssertionError('Native UI did not resume after activation')
+def playback():
+    # Only ordinary launcher navigation and the actual original playlist/channel UI.
+    deadline=time.monotonic()+110;visited=[]
+    while time.monotonic()<deadline:
+        root=hierarchy();labels=texts(root);visited.append(labels)
+        current=activity()
+        if any(x in current for x in ('ChannelPlayerActivity','PlayerActivity','VlcPlayerActivity')):break
+        tapped=tap_label(root,['Alaa QA Colorbars','Owned QA','Alaa Owned QA','Live TV','Live','Chaînes','Channels','Mes playlists','Playlists'])
+        if not tapped:adb('shell','input','keyevent','23')
+        time.sleep(3)
+    else:
+        event('failed',reason='Native navigation did not reach player',ui=visited[-4:]);raise AssertionError('Native player not reached')
+    time.sleep(7)
+    requests=[json.loads(x) for x in (media/'requests.private.jsonl').read_text().splitlines()]
+    check('native M3U parser fetched owned fixture',any(x['path']=='fixture.m3u' for x in requests))
+    check('native player fetched owned MP4',any(x['path']=='colorbars.mp4' for x in requests))
+    # Actual decoder output is required, not an Activity name or a downloaded file alone.
+    logs=adb('logcat','-d')
+    codec=adb('shell','dumpsys','media.codec')
+    metrics=adb('shell','dumpsys','media.metrics')
+    evidence=logs+'\n'+codec+'\n'+metrics
+    check('native AVC decoder initialized',bool(re.search(r'c2\.android\.avc\.decoder|OMX\.[^\s]*avc|video/avc',evidence,re.I)))
+    def screenshot():
+        p=subprocess.run(['adb','exec-out','screencap','-p'],capture_output=True,timeout=30,check=True)
+        from PIL import Image
+        import io
+        return Image.open(io.BytesIO(p.stdout)).convert('RGB')
+    first=screenshot();time.sleep(4);second=screenshot()
+    from PIL import ImageChops
+    diff=ImageChops.difference(first,second)
+    colorful=sum(count for count,rgb in second.getcolors(second.width*second.height) if max(rgb)-min(rgb)>70)
+    check('native rendered color pattern visible',colorful>second.width*second.height//8)
+    check('native rendered moving QA timestamp',diff.getbbox() is not None)
+    check('native remains foreground during playback',any(x in activity() for x in ('ChannelPlayerActivity','PlayerActivity','VlcPlayerActivity')))
+    event('playback',native_m3u_fetched=True,native_mp4_fetched=True,decoder_verified=True,render_verified=True)
+try:
+    check('live separate package installs','Success' in adb('install','-r','/tmp/qa.apk'))
+    adb('logcat','-c');start_gate()
+    root=wait_gate('بانتظار',90);labels=texts(root)
+    identity=next((x for x in labels if re.fullmatch('[A-F0-9]{12}',x)),None)
+    check('live pending registration shown',identity is not None)
+    # Wrong token is read-only and scoped to this synthetic identity. It cannot enroll or activate.
+    import zipfile,base64
+    with zipfile.ZipFile('/tmp/qa.apk') as apk:dex=apk.read('classes2.dex')
+    matches=re.findall(rb'eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+',dex)
+    anon=next(x.decode() for x in matches if json.loads(base64.urlsafe_b64decode(x.split(b'.')[1]+b'==='))['role']=='anon')
+    body=json.dumps({'p_device_code':identity,'p_device_token':'0'*64}).encode()
+    q=urllib.request.Request('https://jytjcdlmygwqizgydeyp.supabase.co/rest/v1/rpc/get_capplayer_config_v1',data=body,headers={'apikey':anon,'Authorization':'Bearer '+anon,'Content-Type':'application/json'})
+    with urllib.request.urlopen(q,timeout=20) as r:denied=json.load(r)
+    check('wrong synthetic token fails closed',denied.get('status')=='unauthorized' and not denied.get('playlists'))
+    endpoint=json.loads((media/'endpoint.private.json').read_text())
+    event('pending',m3u_url=endpoint['m3u_url'],fixture_sha256=endpoint['sha256'])
+    control('active');start_gate();wait_native();check('active state enters native UI',True);event('active')
+    playback()
+    control('expired');wait_gate('انتهت',75);check('expired interrupts native playback',True);event('expired')
+    control('active');start_gate();wait_native();check('reactivation returns native UI',True);event('active')
+    control('inactive');wait_gate('بانتظار',75);check('inactive stops native access',True);event('inactive')
+    control('active');start_gate();wait_native();check('second reactivation returns native UI',True);event('active')
+    control('revoked');wait_gate('تم إلغاء',75);check('revocation stops native access',True);event('revoked')
+    adb('shell','am','force-stop',PKG);start_gate();root=wait_gate('تم إلغاء',75)
+    check('revocation survives process death',True)
+    attempt=adb('shell','am','start','-W','-n',PKG+'/com.capplayer.ui.MainActivity',ok=False)
+    check('native activity remains nonexported','Permission Denial' in attempt or 'not exported' in attempt or 'SecurityException' in attempt)
+    check('no fatal Android crash','FATAL EXCEPTION' not in adb('logcat','-d','-b','crash'))
+    event('complete',status='PASS',live_activation_verified=True,playback_verified=True)
+except Exception as e:
+    try:event('failed',reason=type(e).__name__+': '+str(e)[:200],ui=texts(hierarchy())[:50])
+    except Exception:pass
+    raise
