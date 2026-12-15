@@ -3,7 +3,7 @@
 import hashlib,json,os,pathlib,re,subprocess,time,urllib.request,xml.etree.ElementTree as ET
 PKG='tv.cap.player.alaa';ACT=PKG+'/com.alaa.capplayer.panel.PanelGateActivity'
 URL=os.environ.get('RELAY_URL',os.environ['APK_URL'].rsplit('/',1)[0]);TOKEN=os.environ['APK_TOKEN']
-checks=[];seq=0;identity=None
+checks=[];seq=0;identity=None;navigation=[]
 media=pathlib.Path('/tmp/capplayer-media42')
 def request(path,data=None,timeout=70):
     body=None if data is None else json.dumps(data).encode()
@@ -35,11 +35,17 @@ def texts(root):
     return [n.get('text','') for n in root.iter('node') if n.get('text')]
 def activity():return adb('shell','dumpsys','activity','activities')
 def tap_label(root,needles):
-    for n in root.iter('node'):
-        label=(n.get('text','')+' '+n.get('content-desc','')).lower()
-        if any(x.lower() in label for x in needles):
+    # Honor action priority, not XML node order. A title is not activation.
+    nodes=list(root.iter('node'))
+    for needle in needles:
+        wanted=needle.casefold()
+        exact=[n for n in nodes if wanted in (n.get('text','').casefold(),n.get('content-desc','').casefold())]
+        partial=[n for n in nodes if n not in exact and wanted in (n.get('text','')+' '+n.get('content-desc','')).casefold()]
+        for n in exact+partial:
+            if n.get('enabled','true')=='false':continue
             points=list(map(int,re.findall(r'\d+',n.get('bounds',''))))
-            if len(points)==4:
+            if len(points)==4 and points[2]>points[0] and points[3]>points[1]:
+                navigation.append({'target':needle,'label':n.get('text',''),'clickable':n.get('clickable'),'bounds':n.get('bounds')})
                 adb('shell','input','tap',str((points[0]+points[2])//2),str((points[1]+points[3])//2));return True
     return False
 def wait_gate(word=None,limit=70):
@@ -77,11 +83,11 @@ def playback():
         root=hierarchy();labels=texts(root);visited.append(labels)
         current=activity()
         if any(x in current for x in ('ChannelPlayerActivity','PlayerActivity','VlcPlayerActivity')):break
-        tapped=tap_label(root,['CAPPLAYER ORIGINAL TEST PATTERN','ACTIVATE','Alaa QA Colorbars','Owned QA','Alaa Owned QA','Live TV','Live','Chaînes','Channels','Mes playlists','Playlists'])
+        tapped=tap_label(root,['ACTIVATE','Alaa QA Colorbars','Owned QA','Alaa Owned QA','Live TV','Live','Chaînes','Channels','Mes playlists','Playlists','CAPPLAYER ORIGINAL TEST PATTERN'])
         if not tapped:adb('shell','input','keyevent','23')
         time.sleep(3)
     else:
-        event('failed',reason='Native navigation did not reach player',ui=visited[-4:]);raise AssertionError('Native player not reached')
+        event('failed',reason='Native navigation did not reach player',ui=visited[-4:],taps=navigation[-8:]);raise AssertionError('Native player not reached')
     time.sleep(7)
     requests=[json.loads(x) for x in (media/'requests.private.jsonl').read_text().splitlines()]
     check('native M3U parser fetched owned fixture',any(x['path']=='fixture.m3u' for x in requests))
