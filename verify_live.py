@@ -77,7 +77,7 @@ def playback():
         root=hierarchy();labels=texts(root);visited.append(labels)
         current=activity()
         if any(x in current for x in ('ChannelPlayerActivity','PlayerActivity','VlcPlayerActivity')):break
-        tapped=tap_label(root,['Alaa QA Colorbars','Owned QA','Alaa Owned QA','Live TV','Live','Chaînes','Channels','Mes playlists','Playlists'])
+        tapped=tap_label(root,['CAPPLAYER ORIGINAL TEST PATTERN','ACTIVATE','Alaa QA Colorbars','Owned QA','Alaa Owned QA','Live TV','Live','Chaînes','Channels','Mes playlists','Playlists'])
         if not tapped:adb('shell','input','keyevent','23')
         time.sleep(3)
     else:
