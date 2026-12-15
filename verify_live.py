@@ -2,7 +2,7 @@
 """Isolated live lifecycle QA. Parent alone changes the exact owned backend row."""
 import hashlib,json,os,pathlib,re,subprocess,time,urllib.request,xml.etree.ElementTree as ET
 PKG='tv.cap.player.alaa';ACT=PKG+'/com.alaa.capplayer.panel.PanelGateActivity'
-URL=os.environ['APK_URL'].rsplit('/',1)[0];TOKEN=os.environ['APK_TOKEN']
+URL=os.environ.get('RELAY_URL',os.environ['APK_URL'].rsplit('/',1)[0]);TOKEN=os.environ['APK_TOKEN']
 checks=[];seq=0;identity=None
 media=pathlib.Path('/tmp/capplayer-media42')
 def request(path,data=None,timeout=70):
@@ -12,7 +12,13 @@ def request(path,data=None,timeout=70):
 def event(name,**kw):
     data={'event':name,'checks':checks,**kw}
     if identity:data['device_code']=identity
-    request('/event42',data)
+    # Runner-local private checkpoint exists before any network attempt.
+    checkpoint=pathlib.Path('/tmp/capplayer-runtime42-last-event.private.json')
+    checkpoint.write_text(json.dumps(data));checkpoint.chmod(0o600)
+    for attempt in range(3):
+        try:request('/event42',data,timeout=20);break
+        except Exception:
+            if attempt==2:raise
     print('PRIVATE EVENT',name,flush=True)
 def check(name,condition):
     if not condition:raise AssertionError(name)
