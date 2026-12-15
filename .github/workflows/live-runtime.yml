@@ -17,6 +17,8 @@ jobs:
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - name: Offline native navigation regression
+        run: python3 -m unittest -v test_native_navigation.py
       - name: Download signed private live input
         env:
           RELAY_URL: ${{ secrets.RELAY42_URL }}
