@@ -100,25 +100,47 @@ def playback():
     requests=[json.loads(x) for x in (media/'requests.private.jsonl').read_text().splitlines()]
     check('native Xtream parser fetched owned categories and channels',all(any(x.get('action')==a for x in requests) for a in ('get_live_categories','get_live_streams')))
     check('native player fetched owned MP4',any(x['path']=='colorbars.mp4' for x in requests))
-    # Actual decoder output is required, not an Activity name or a downloaded file alone.
+    # Collect private diagnostics BEFORE any decoder/render assertion.
+    import base64,io
+    from PIL import Image
+    from video_evidence import colorbar_row,clock_changes
+    def capture():
+        result=subprocess.run(['adb','exec-out','screencap','-p'],capture_output=True,timeout=30,check=True)
+        return result.stdout,Image.open(io.BytesIO(result.stdout)).convert('RGB')
     logs=adb('logcat','-d')
     codec=adb('shell','dumpsys','media.codec')
     metrics=adb('shell','dumpsys','media.metrics')
+    session=adb('shell','dumpsys','media_session')
+    audio=adb('shell','dumpsys','media.audio_flinger')
+    probe=subprocess.run(['ffprobe','-v','error','-show_streams','-show_format','-of','json',str(media/'colorbars.mp4')],capture_output=True,text=True,timeout=20,check=True)
+    frames=[]
+    for i in range(3):
+        if i:time.sleep(4)
+        frames.append(capture())
+    images=[value[1] for value in frames]
+    rows=[colorbar_row(image) for image in images]
+    changes=clock_changes(images)
+    diagnostics={'device_code':identity,'ffprobe':json.loads(probe.stdout),'logcat':logs[-900000:],'media_codec':codec[-100000:],'media_metrics':metrics[-100000:],'media_session':session[-100000:],'audio_flinger':audio[-100000:],'fixture_requests':requests,'colorbar_rows':rows,'clock_changed_pixels':changes,'screenshots_png_base64':[base64.b64encode(value[0]).decode() for value in frames]}
+    secret=json.loads((media/'endpoint.private.json').read_text())
+    payload=json.dumps(diagnostics)
+    for key in ('password','username'):
+        payload=payload.replace(secret[key],'<redacted-'+key+'>')
+    local=pathlib.Path('/tmp/capplayer-diagnostics43.private.json')
+    local.write_text(payload);local.chmod(0o600)
+    request('/diagnostics43',json.loads(payload),timeout=40)
+    fixture=json.loads(probe.stdout)
+    check('owned fixture contains AVC video and AAC audio',any(x.get('codec_name')=='h264' for x in fixture['streams']) and any(x.get('codec_name')=='aac' for x in fixture['streams']))
+    check('native rendered seven ordered SMPTE color bars in three frames',all(value is not None for value in rows))
+    check('native rendered advancing fixture clock in two intervals',len(changes)==2 and all(value>80 for value in changes))
     evidence=logs+'\n'+codec+'\n'+metrics
-    check('native AVC decoder initialized',bool(re.search(r'c2\.android\.avc\.decoder|OMX\.[^\s]*avc|video/avc',evidence,re.I)))
-    def screenshot():
-        p=subprocess.run(['adb','exec-out','screencap','-p'],capture_output=True,timeout=30,check=True)
-        from PIL import Image
-        import io
-        return Image.open(io.BytesIO(p.stdout)).convert('RGB')
-    first=screenshot();time.sleep(4);second=screenshot()
-    from PIL import ImageChops
-    diff=ImageChops.difference(first,second)
-    colorful=sum(count for count,rgb in second.getcolors(second.width*second.height) if max(rgb)-min(rgb)>70)
-    check('native rendered color pattern visible',colorful>second.width*second.height//8)
-    check('native rendered moving QA timestamp',diff.getbbox() is not None)
+    android_codec=bool(re.search(r'c2\.android\.avc\.decoder|OMX\.[^\s]*avc|video/avc',evidence,re.I))
+    vlc_codec=bool(re.search(r'avcodec.*decod|libvlc.*decod|VLC.*(avcodec|video)',evidence,re.I))
+    # An AVC-only source rendered with its own advancing clock proves decoding,
+    # including native VLC software decoding, independent of Android MediaCodec.
+    check('native AVC decoded to advancing fixture frames',all(value is not None for value in rows) and all(value>80 for value in changes))
     check('native remains foreground during playback',any(x in activity() for x in ('ChannelPlayerActivity','PlayerActivity','VlcPlayerActivity')))
-    event('playback',native_xtream_fetched=True,native_mp4_fetched=True,decoder_verified=True,render_verified=True)
+    event('playback',native_xtream_fetched=True,native_mp4_fetched=True,decoder_verified=True,render_verified=True,android_codec_logged=android_codec,vlc_codec_logged=vlc_codec,clock_changed_pixels=changes)
+
 try:
     check('live separate package installs','Success' in adb('install','-r','/tmp/qa.apk'))
     adb('logcat','-c');start_gate()
