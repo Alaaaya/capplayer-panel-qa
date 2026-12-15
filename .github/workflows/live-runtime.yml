@@ -19,6 +19,7 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
       - name: Download signed private live input
         env:
+          RELAY_URL: ${{ secrets.RELAY42_URL }}
           APK_URL: ${{ secrets.APK42_URL }}
           APK_TOKEN: ${{ secrets.APK_TOKEN }}
           EXPECTED_SHA: ${{ inputs.sha256 }}
@@ -42,6 +43,7 @@ jobs:
       - name: Native live lifecycle and owned media
         uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d
         env:
+          RELAY_URL: ${{ secrets.RELAY42_URL }}
           APK_URL: ${{ secrets.APK42_URL }}
           APK_TOKEN: ${{ secrets.APK_TOKEN }}
         with:
